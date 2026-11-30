@@ -67,7 +67,7 @@ def get_verification_docs_url(category: str | None = None) -> str:
         return f"{SAFE_SUBSET_DOCS_URL}#mermaid-diagrams"
     if cat.startswith("table-"):
         return f"{SAFE_SUBSET_DOCS_URL}#inline-math-and-tables"
-    if cat.startswith(("katex-", "latex-", "unrendered-", "tag-")):
+    if cat.startswith(("katex-", "latex-", "mathjax-", "unrendered-", "tag-")):
         return f"{SAFE_SUBSET_DOCS_URL}#letter-named-macros"
     return SAFE_SUBSET_DOCS_URL
 

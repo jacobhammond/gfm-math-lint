@@ -103,6 +103,7 @@ def test_safe_subset_docs_urls_and_violation_payload() -> None:
     assert get_verification_docs_url("mermaid-parse").endswith("#mermaid-diagrams")
     assert get_verification_docs_url("table-mismatch").endswith("#inline-math-and-tables")
     assert get_verification_docs_url("katex-error").endswith("#letter-named-macros")
+    assert get_verification_docs_url("mathjax-unsupported-macro").endswith("#letter-named-macros")
 
     v = Violation(rule_id="GFM-M05", message="Use \\thinspace", line=3, col=4)
     payload = violation_to_dict(v)

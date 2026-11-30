@@ -10,7 +10,7 @@ GitHub runs CommonMark §2.4 backslash-punctuation stripping inside `$...$` and 
 
 | Avoid (Stripped / Breaks) | Safe Subset (Dual-Engine) | Rule |
 | :--- | :--- | :--- |
-| `\,` `\;` `\:` `\!` | `\thinspace` `\thickspace` `\medspace` `\negthinspace` | `GFM-M05` |
+| `\,` `\:` `\;` `\!` (or `\medspace` `\thickspace`) | `\thinspace` `\mkern 4mu` `\mkern 5mu` `\negthinspace` | `GFM-M05` |
 | `\{` `\}` `\|` | `\lbrace` `\rbrace` `\Vert` | `GFM-M05` |
 | `$x < y$` | `$x \lt y$` | `GFM-M06` |
 | `$A^*$` | `$A^\ast$` | `GFM-M07` |

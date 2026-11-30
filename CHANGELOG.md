@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Production/Stable Release**: Promoted package classifier from `4 - Beta` to `5 - Production/Stable` (`1.0.0`) with all Phases 0–5 completed in `ROADMAP.md`.
 
+### Fixed
+- **MathJax-Safe Spacing Macros in `GFM-M05` & `latex.py` (closes #27)**: Updated `RuleM05` to rewrite `\:` → `\mkern 4mu` and `\;` → `\mkern 5mu` (and auto-repair existing `\medspace` / `\thickspace` macros, which are undefined in GitHub MathJax), and added `mathjax-unsupported-macro` detection in `validate_latex()` so `verify` flags them in both local and `--remote` modes.
+
 ## [0.4.0] - 2026-11-25
 
 ### Added

@@ -76,7 +76,7 @@ A synthetic probe corpus (`P1`–`P11`, built into `gfm-math-lint probe` and doc
 | **Display Math (`$$`) Structure** | Must be at column 0 with blank-line padding; interior lines starting with `+ `, `- `, `#`, `>` shatter the block. | Tolerates indentation and leading `+`/`-`, and also accepts column-0 display blocks cleanly. |
 
 > [!IMPORTANT]
-> **The "Safe Subset" Principle:** Almost all cross-engine and CommonMark escape failures disappear when enforcing a universal safe subset inside math: **use only letter-named macros** (`\thinspace`, `\medspace`, `\thickspace`, `\negthinspace`, `\lbrace`, `\rbrace`, `\lvert`, `\rvert`, `\Vert`, `\lt`, `\gt`, `\ast`, `\mathrm`), allow `\\` **only at the end of a line** in display math, keep `$$` blocks **at column 0** with no line beginning with a Markdown block marker, and move `snake_case` code identifiers into inline code spans outside math.
+> **The "Safe Subset" Principle:** Almost all cross-engine and CommonMark escape failures disappear when enforcing a universal safe subset inside math: **use only dual-engine-safe macros** (`\thinspace`, `\mkern 4mu`, `\mkern 5mu`, `\negthinspace`, `\lbrace`, `\rbrace`, `\lvert`, `\rvert`, `\Vert`, `\lt`, `\gt`, `\ast`, `\mathrm`), allow `\\` **only at the end of a line** in display math, keep `$$` blocks **at column 0** with no line beginning with a Markdown block marker, and move `snake_case` code identifiers into inline code spans outside math.
 
 ---
 
@@ -101,8 +101,8 @@ A synthetic probe corpus (`P1`–`P11`, built into `gfm-math-lint probe` and doc
 * **The Flaw:** `RuleM05` currently only flags `\{` and `\}`. However, Probes **P3** and **P6** prove that GitHub's CommonMark layer strips the backslash from **every** `\` + ASCII punctuation sequence inside `$...$` and `$$...$$` (except end-of-line `\\` in display math). Spacing macros like `\,`, `\:`, `\;`, `\!` silently turn into literal punctuation `,`, `:`, `;`, `!` inside rendered equations! Similarly, `\|` becomes a raw pipe `|`, and `\%` becomes an unescaped `%` (LaTeX comment!).
 * **The Validated Fix:** Generalize `GFM-M05` (`backslash-punctuation-escape`) to flag all `\` + ASCII punctuation inside `$...$` and `$$...$$` (excluding EOL `\\` in display math) with safe letter-macro auto-fixes:
   - `\,` $\to$ `\thinspace`
-  - `\:` $\to$ `\medspace`
-  - `\;` $\to$ `\thickspace`
+  - `\:` $\to$ `\mkern 4mu`
+  - `\;` $\to$ `\mkern 5mu`
   - `\!` $\to$ `\negthinspace`
   - `\{` / `\}` $\to$ `\lbrace` / `\rbrace` (preserving `\left\lbrace` / `\right\rbrace`)
   - `\|` $\to$ `\Vert`
@@ -700,7 +700,7 @@ flowchart LR
 * **Files:** [`src/gfm_math_lint/rules/math_rules.py`](src/gfm_math_lint/rules/math_rules.py), [`src/gfm_math_lint/rules/table_rules.py`](src/gfm_math_lint/rules/table_rules.py)
 * **Design:**
   - **`GFM-M05` Generalization (`P3`, `P6`, `REG-08`):** Rename `curly-brace-escape` $\to$ `backslash-punctuation-escape`. Flag all `\` + ASCII punctuation inside `$...$` and `$$...$$` (except EOL `\\` in display math and `_` handled by `M03`/`M12`):
-    - Auto-fix `\,` $\to$ `\thinspace`, `\:` $\to$ `\medspace`, `\;` $\to$ `\thickspace`, `\!` $\to$ `\negthinspace`, `\{` $\to$ `\lbrace`, `\}` $\to$ `\rbrace`, `\|` $\to$ `\Vert` (or `\left\lVert` / `\right\rVert`).
+    - Auto-fix `\,` $\to$ `\thinspace`, `\:` $\to$ `\mkern 4mu`, `\;` $\to$ `\mkern 5mu`, `\!` $\to$ `\negthinspace`, `\{` $\to$ `\lbrace`, `\}` $\to$ `\rbrace`, `\|` $\to$ `\Vert` (or `\left\lVert` / `\right\rVert`).
   - **`GFM-M13` Glued Opening Delimiter (`P10`, `REG-12`):** Flag opening `$` preceded immediately by `-`, `–`, `—`, `/`, or `[a-zA-Z0-9]` (`base-$e$`, `x$y$`) and auto-fix by inserting a space (`base $e$`).
   - **`GFM-T01` Portable Absolute Value & Pipe Entity Fix (`P4`, Tracks Issue #22 Bug 1, `REG-23`):** Update `RuleT01` to never suggest `&#124;` inside math spans. Auto-fix paired `|x|` in table cell math to `\lvert x \rvert`, paired `\|x\|` or `||x||` to `\lVert x \rVert`, and single `|` to `\vert` (suggesting `\mid` for conditionals). Detect and auto-fix legacy HTML pipe entities (`&#124;`, `&#x7c;`, `&#x7C;`, `&verbar;`, `&vert;`) inside `$...$` and `$$...$$` math spans.
 
@@ -824,7 +824,7 @@ The Conformance Crucible (`conformance/corpus/regressions/`) incorporates frozen
 | `REG-05` | Session 1 | `<p>$$<br>\text{SNR}<em>{m} = 10</em>...<br>$$</p>` | `verifier.py` detects anomaly | Emits `unrendered-math` and `tag-pollution` (`<em>` in math) + span count mismatch. |
 | `REG-06` | Session 1 & 2 | Running `gfm-math-lint fix cleanable_file.md` | All violations fixed | Re-checks post-fix content; prints only remaining (0); exits with code `0`. |
 | `REG-07` | Session 1 | `A[Channel 1\nAcquisition Active] --> B(Threshold Exceeded\nLock Asserted)` | `GFM-D03` (literal `\n` in Mermaid label) | `A[Channel 1<br>Acquisition Active] --> B(Threshold Exceeded<br>Lock Asserted)` |
-| `REG-08` | Session 2 (`P3`) | `$x\,y$` | `GFM-M05` (backslash-punctuation escape stripped) | `$x\thinspace y$` (and `\:` $\to$ `\medspace`, `\;` $\to$ `\thickspace`, `\!` $\to$ `\negthinspace`, `\|` $\to$ `\Vert`) |
+| `REG-08` | Session 2 (`P3`) | `$x\,y$` | `GFM-M05` (backslash-punctuation escape stripped) | `$x\thinspace y$` (and `\:` $\to$ `\mkern 4mu`, `\;` $\to$ `\mkern 5mu`, `\!` $\to$ `\negthinspace`, `\|` $\to$ `\Vert`) |
 | `REG-09` | Session 2 (`P7`) | `$$\nS = \begin{bmatrix} a \\ b \end{bmatrix}\n$$` | `GFM-M16` (mid-line `\\` collapses in `$$`) | One matrix row per line, each ending in `\\` at EOL. |
 | `REG-10` | Session 2 (`P9`) | `$$\nP = U\n+ Z\n- 2R\n$$` | `GFM-M17` (display-math line starts Markdown list) | Move `+` / `-` to end of previous line (`P = U + \nZ - \n2R`) or prefix with `{}` / `&` in `aligned`. |
 | `REG-11` | Session 2 (`P9`) | `$$\nA = B\n===\n$$` | `GFM-M17` (display-math line is setext underline) | Flagged as `error`; no unsafe auto-fix. |
@@ -859,7 +859,7 @@ The Conformance Crucible (`conformance/corpus/regressions/`) incorporates frozen
    - **Decision: ACCEPTED.** Adhere strictly to [ADR 0001: Zero External Runtime Dependencies](docs/adr/0001-zero-dependency-stdlib.md) by implementing a pure-Python standard-library GFM math escape and block emulator (`emulator.py`) plus a pure-Python LaTeX syntax validator (`latex.py`), with optional pluggable `node -e "require('katex')"` (strict mode) and `cmarkgfm` accelerators when available. `gfm-math-lint verify` runs **locally by default** (comparing intended vs. received span counts and text without sending user documents over the network); `verify --remote` opts into live GitHub API rendering; `gfm-math-lint probe` validates the emulator against live GitHub using only synthetic snippets (`P1`–`P11+`).
 
 5. **The "Safe Subset" Macro Policy ([`RuleM05`](src/gfm_math_lint/rules/math_rules.py#L441-L497), `RuleM16`, `RuleM17`, [`RuleT01`](src/gfm_math_lint/rules/table_rules.py)):**
-   - **Decision: ACCEPTED.** Enforce letter-named LaTeX macros (`\thinspace`, `\medspace`, `\thickspace`, `\negthinspace`, `\lbrace`, `\rbrace`, `\lvert`, `\rvert`, `\Vert`, `\lt`, `\gt`, `\ast`, `\mathrm`) inside `$...$` and `$$...$$`, disallow mid-line `\\` (`GFM-M16`), and disallow CommonMark block-opening prefixes (`+ `, `- `, `> `, `#`, `1. `, setext underlines) at the start of display math lines (`GFM-M17`).
+   - **Decision: ACCEPTED.** Enforce dual-engine-safe LaTeX macros (`\thinspace`, `\mkern 4mu`, `\mkern 5mu`, `\negthinspace`, `\lbrace`, `\rbrace`, `\lvert`, `\rvert`, `\Vert`, `\lt`, `\gt`, `\ast`, `\mathrm`) inside `$...$` and `$$...$$`, disallow mid-line `\\` (`GFM-M16`), and disallow CommonMark block-opening prefixes (`+ `, `- `, `> `, `#`, `1. `, setext underlines) at the start of display math lines (`GFM-M17`).
 
 ---
 *Roadmap synthesized from Session 1 ([`session-01-hardware-telemetry.md`](docs/retrospectives/session-01-hardware-telemetry.md)) and Session 2 ([`session-02-dual-doc-conversion.md`](docs/retrospectives/session-02-dual-doc-conversion.md)), empirically validated against the codebase, CommonMark specification, KaTeX strict mode, and live GitHub `/markdown` API probes.*

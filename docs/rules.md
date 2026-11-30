@@ -64,7 +64,7 @@ This catalog provides detailed specifications for all 29 rules (plus `GFM-E01` d
 
 ### GFM-M05: `backslash-punctuation-escape`
 - **Issue:** CommonMark §2.4 consumes backslashes before ASCII punctuation inside `$...$` and `$$...$$` before MathJax sees them, turning `\{` into `{`, `\,` into `,`, `\|` into `|`, etc.
-- **Auto-Fix:** Converts backslash-punctuation sequences to letter-named macros: `\{` → `\lbrace`, `\}` → `\rbrace`, `\,` → `\thinspace`, `\:` → `\medspace`, `\;` → `\thickspace`, `\!` → `\negthinspace`, and `\|` → `\Vert` (or `\left\lVert` / `\right\rVert`).
+- **Auto-Fix:** Converts backslash-punctuation sequences to dual-engine-safe macros: `\{` → `\lbrace`, `\}` → `\rbrace`, `\,` → `\thinspace`, `\:` → `\mkern 4mu`, `\;` → `\mkern 5mu`, `\!` → `\negthinspace`, and `\|` → `\Vert` (or `\left\lVert` / `\right\rVert`). Also auto-repairs MathJax-undefined `\medspace` / `\thickspace` to `\mkern 4mu` / `\mkern 5mu`.
 
 ### GFM-M06: `relational-operator-collision`
 - **Issue:** In math expressions like `$x < y$`, CommonMark's inline HTML scanner mistakes `<y` for an opening HTML tag (e.g. `<y>`), corrupting the equation and surrounding prose.
