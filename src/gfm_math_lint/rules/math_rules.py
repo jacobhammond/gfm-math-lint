@@ -32,12 +32,25 @@ BACKSLASH_PUNCT_PATTERNS = [
     (re.compile(r"(?<!\\)(?<!\\left)\\\{"), "\\lbrace", "Replace \\{ with \\lbrace"),
     (re.compile(r"(?<!\\)(?<!\\right)\\\}"), "\\rbrace", "Replace \\} with \\rbrace"),
     (re.compile(r"(?<!\\)\\,"), "\\thinspace", "Replace \\, with \\thinspace"),
-    (re.compile(r"(?<!\\)\\:"), "\\medspace", "Replace \\: with \\medspace"),
-    (re.compile(r"(?<!\\)\\;"), "\\thickspace", "Replace \\; with \\thickspace"),
+    (re.compile(r"(?<!\\)\\:"), "\\mkern 4mu", "Replace \\: with \\mkern 4mu"),
+    (re.compile(r"(?<!\\)\\;"), "\\mkern 5mu", "Replace \\; with \\mkern 5mu"),
     (re.compile(r"(?<!\\)\\!"), "\\negthinspace", "Replace \\! with \\negthinspace"),
     (re.compile(r"\\left\\\|"), "\\left\\lVert", "Replace \\left\\| with \\left\\lVert"),
     (re.compile(r"\\right\\\|"), "\\right\\rVert", "Replace \\right\\| with \\right\\rVert"),
     (re.compile(r"(?<!\\)(?<!\\left)(?<!\\right)\\\|"), "\\Vert", "Replace \\| with \\Vert"),
+]
+
+MATHJAX_UNSUPPORTED_SPACE_PATTERNS = [
+    (
+        re.compile(r"(?<!\\)\\medspace(?![a-zA-Z])"),
+        "\\mkern 4mu",
+        "Replace \\medspace with \\mkern 4mu (\\medspace is undefined in GitHub MathJax)",
+    ),
+    (
+        re.compile(r"(?<!\\)\\thickspace(?![a-zA-Z])"),
+        "\\mkern 5mu",
+        "Replace \\thickspace with \\mkern 5mu (\\thickspace is undefined in GitHub MathJax)",
+    ),
 ]
 
 RELATIONAL_LT_RE = re.compile(r"<([a-zA-Z])")
@@ -523,7 +536,7 @@ class RuleM05(Rule):
                     final_repl = repl
                     after_idx = m.end()
                     if (
-                        repl in ("\\thinspace", "\\medspace", "\\thickspace", "\\negthinspace", "\\Vert")
+                        repl in ("\\thinspace", "\\mkern 4mu", "\\mkern 5mu", "\\negthinspace", "\\Vert")
                         and after_idx < len(text)
                         and text[after_idx].isalpha()
                     ):
@@ -549,6 +562,36 @@ class RuleM05(Rule):
                         )
                     )
 
+        def check_mathjax_macros(text: str, line_no: int, base_col: int) -> None:
+            for pattern, repl, desc in MATHJAX_UNSUPPORTED_SPACE_PATTERNS:
+                for m in pattern.finditer(text):
+                    if is_escaped(text, m.start()):
+                        continue
+                    final_repl = repl
+                    after_idx = m.end()
+                    if after_idx < len(text) and text[after_idx].isalpha():
+                        final_repl = repl + " "
+                    col_start = base_col + m.start()
+                    col_end = base_col + m.end()
+                    edit = LintEdit(
+                        rule_id=self.id,
+                        start_line=line_no,
+                        start_col=col_start,
+                        end_line=line_no,
+                        end_col=col_end,
+                        replacement=final_repl,
+                    )
+                    violations.append(
+                        Violation(
+                            rule_id=self.id,
+                            message=f"{desc}.",
+                            line=line_no,
+                            col=col_start,
+                            severity=self.severity,
+                            edit=edit,
+                        )
+                    )
+
         # 1. DISPLAY_MATH
         for zone in zones:
             if zone.zone_type == Zone.DISPLAY_MATH:
@@ -558,8 +601,14 @@ class RuleM05(Rule):
                     line_no = zone.start_line + line_idx
                     if not DISPLAY_MATH_LINE_RE.match(line):
                         check_text(line, line_no, base_col=1)
+                        check_mathjax_macros(line, line_no, base_col=1)
+            elif zone.zone_type == Zone.FENCED_CODE and zone.info.strip().lower() == "math":
+                inner_slice = zone.lines[1:-1] if zone.is_closed and len(zone.lines) >= 2 else zone.lines[1:]
+                for offset, line in enumerate(inner_slice, start=1):
+                    check_mathjax_macros(line, zone.start_line + offset, base_col=1)
 
-        # 2. INLINE_MATH ($) and single-line DISPLAY_MATH ($$) in PROSE/TABLE (skip $`...`$ backtick math)
+        # 2. INLINE_MATH ($) and single-line DISPLAY_MATH ($$) in PROSE/TABLE (skip $`...`$ backtick math
+        # for backslash-punctuation stripping, while still repairing MathJax-undefined \medspace/\thickspace)
         for zone in zones:
             if zone.zone_type in (Zone.PROSE, Zone.TABLE):
                 in_table = zone.zone_type == Zone.TABLE
@@ -567,13 +616,20 @@ class RuleM05(Rule):
                     line_no = zone.start_line + line_idx
                     spans = scan_inline_spans(line, line_no)
                     for span in spans:
-                        if span.zone_type in (Zone.INLINE_MATH, Zone.DISPLAY_MATH) and span.delimiter in ("$", "$$"):
-                            check_text(
-                                span.content,
-                                line_no,
-                                base_col=span.start_col + len(span.delimiter),
-                                in_table=in_table,
-                            )
+                        if span.zone_type in (Zone.INLINE_MATH, Zone.DISPLAY_MATH):
+                            if span.delimiter in ("$", "$$"):
+                                check_text(
+                                    span.content,
+                                    line_no,
+                                    base_col=span.start_col + len(span.delimiter),
+                                    in_table=in_table,
+                                )
+                            if span.delimiter in ("$", "$$", "$`"):
+                                check_mathjax_macros(
+                                    span.content,
+                                    line_no,
+                                    base_col=span.start_col + len(span.delimiter),
+                                )
 
         return violations
 

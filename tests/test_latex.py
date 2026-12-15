@@ -139,3 +139,22 @@ def test_validate_latex_compound_double_subscripts_and_node_pathsep() -> None:
     with patch("os.pathsep", ";"):
         env = _get_node_env()
         assert ";" in env["NODE_PATH"]
+
+
+def test_validate_latex_flags_mathjax_unsupported_macros() -> None:
+    from gfm_math_lint.verifier import verify_markdown_detailed
+
+    med_issues = validate_latex(r"a \medspace b")
+    assert len(med_issues) == 1
+    assert med_issues[0].category == "mathjax-unsupported-macro"
+    assert r"\mkern 4mu" in med_issues[0].message
+
+    thick_issues = validate_latex(r"a \thickspace b", display=True)
+    assert len(thick_issues) == 1
+    assert thick_issues[0].category == "mathjax-unsupported-macro"
+    assert r"\mkern 5mu" in thick_issues[0].message
+
+    assert validate_latex(r"a \mkern 4mu b + c \mkern 5mu d + e \negmedspace f + g \negthickspace h") == []
+
+    report = verify_markdown_detailed("$$\na \\thickspace b\n$$\n", use_katex=False)
+    assert any(iss.category == "mathjax-unsupported-macro" for iss in report.issues)

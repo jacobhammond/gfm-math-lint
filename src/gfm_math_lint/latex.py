@@ -55,6 +55,10 @@ _VALID_NAMED_DELIMITERS: frozenset[str] = frozenset(
 )
 _TEXT_MODE_COMMANDS: frozenset[str] = frozenset({"text", "textrm", "textit", "textbf", "texttt", "textsf"})
 _FRAC_COMMANDS: frozenset[str] = frozenset({"frac", "dfrac", "tfrac", "cfrac"})
+_MATHJAX_UNSUPPORTED_MACROS: dict[str, str] = {
+    "medspace": r"\mkern 4mu",
+    "thickspace": r"\mkern 5mu",
+}
 
 
 @dataclass(frozen=True)
@@ -346,6 +350,20 @@ def validate_latex(tex: str, display: bool = False) -> list[LaTeXIssue]:
                                 offset=i,
                             )
                         )
+                elif cmd in _MATHJAX_UNSUPPORTED_MACROS:
+                    replacement = _MATHJAX_UNSUPPORTED_MACROS[cmd]
+                    issues.append(
+                        LaTeXIssue(
+                            category="mathjax-unsupported-macro",
+                            message=(
+                                f"Macro '\\{cmd}' is undefined in GitHub MathJax; "
+                                f"use '{replacement}' for dual-engine compatibility."
+                            ),
+                            math_content=tex,
+                            display_mode=display,
+                            offset=i,
+                        )
+                    )
                 i = j
                 continue
             # Escaped single non-letter symbol (\{, \}, \%, \_, \,, \|, \ , etc.)

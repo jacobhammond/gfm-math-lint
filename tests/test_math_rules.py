@@ -354,8 +354,49 @@ def test_rule_m13_glued_opening_delimiter() -> None:
 def test_rule_m05_backslash_punctuation_generalized() -> None:
     rule = RuleM05()
     bad = r"Spacing $x\,y + a\:b + c\;d + e\!f$ and $\|v\|$." + "\n"
-    expected = r"Spacing $x\thinspace y + a\medspace b + c\thickspace d + e\negthinspace f$ and $\Vert v\Vert$." + "\n"
+    expected = r"Spacing $x\thinspace y + a\mkern 4mu b + c\mkern 5mu d + e\negthinspace f$ and $\Vert v\Vert$." + "\n"
     assert_idempotent(rule, bad, expected)
+
+
+def test_rule_m05_repairs_mathjax_undefined_medspace_thickspace() -> None:
+    from gfm_math_lint import Linter
+
+    rule = RuleM05()
+    # Issue #27 reproduction in display math
+    repro = "$$\nf(x) = a \\; - \\; b \\, c\n$$\n"
+    repro_expected = "$$\nf(x) = a \\mkern 5mu - \\mkern 5mu b \\thinspace c\n$$\n"
+    assert_idempotent(rule, repro, repro_expected)
+
+    # Existing \medspace / \thickspace in inline, backtick math, display math, and list-nested ```math
+    legacy = (
+        "Inline $a\\medspace b + c\\thickspace - d$ and backtick $`e\\medspace + f\\thickspace g`$;\n"
+        "safe $\\negmedspace x + \\negthickspace y$.\n\n"
+        "$$\n"
+        "u \\medspace - \\thickspace v \\\\medspace\n"
+        "$$\n\n"
+        "* List item:\n"
+        "  ```math\n"
+        "  p \\thickspace q\n"
+        "  ```\n"
+    )
+    legacy_expected = (
+        "Inline $a\\mkern 4mu b + c\\mkern 5mu - d$ and backtick $`e\\mkern 4mu + f\\mkern 5mu g`$;\n"
+        "safe $\\negmedspace x + \\negthickspace y$.\n\n"
+        "$$\n"
+        "u \\mkern 4mu - \\mkern 5mu v \\\\medspace\n"
+        "$$\n\n"
+        "* List item:\n"
+        "  ```math\n"
+        "  p \\mkern 5mu q\n"
+        "  ```\n"
+    )
+    assert_idempotent(rule, legacy, legacy_expected)
+
+    # Full linter convergence on ```math fence containing \thickspace
+    fence_doc = "```math\na \\thickspace b\n```\n"
+    res = Linter().lint_string(fence_doc, fix=True)
+    assert res.fixed_content == "$$\na \\mkern 5mu b\n$$\n"
+    assert res.remaining_violations == []
 
 
 def test_rule_m06_ignores_closed_html_tags() -> None:
