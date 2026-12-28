@@ -40,7 +40,7 @@ Comprehensive technical guides, API references, and architectural records are ma
 | 📖 **[Complete Rule Catalog & Authoring Guide](docs/rules.md)** | In-depth specifications for all 29 rules (+ `GFM-E01` fallback), CommonMark/KaTeX failure mode mechanics, and custom rule development tutorial. |
 | 🤖 **[GitHub Action Guide](actions/gfm-math-lint-action/README.md)** | Composite GitHub Action (`check`, `fix`, `verify`, `probe`, `check-shell`, JSON reports, and safe PR comments). |
 | 🔎 **[Field Retrospectives](docs/retrospectives/README.md)** | Archived Session 1 (`session-harvest-trace-01`) and Session 2 (`dual-doc-conversion-2026-11`) forensic traces. |
-| 📋 **[Architectural Decision Records (ADRs)](docs/adr/README.md)** | Technical justifications (`ADR 0001`–`0006`) for zero-dependency stdlib, edit algebra, tokenizer, and privacy-first verification. |
+| 📋 **[Architectural Decision Records (ADRs)](docs/adr/README.md)** | Technical justifications (`ADR 0001`–`0007`) for zero-dependency stdlib, edit algebra, tokenizer, privacy-first verification, and composite Action boundaries. |
 
 ---
 

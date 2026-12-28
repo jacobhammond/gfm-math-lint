@@ -56,11 +56,11 @@ inputs:
     required: false
     default: ""
   post-comment:
-    description: "Post a PR summary comment via 'gfm-math-lint comment' when violations occur (requires pull-requests: write)."
+    description: "Create or update a PR summary comment when violations occur (requires pull-requests: write)."
     required: false
     default: "false"
   github-token:
-    description: "GitHub token used for probe, verify --remote, or post-comment."
+    description: "GitHub token used only for probe, verify --remote, or post-comment."
     required: false
     default: ${{ github.token }}
 
@@ -117,8 +117,7 @@ runs:
         INPUT_NO_KATEX: ${{ inputs.no-katex }}
         INPUT_JSON_OUTPUT: ${{ inputs.json-output }}
         INPUT_POST_COMMENT: ${{ inputs.post-comment }}
-        GITHUB_TOKEN: ${{ inputs.github-token }}
-        GH_TOKEN: ${{ inputs.github-token }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         set -euo pipefail
@@ -159,7 +158,14 @@ runs:
         if [ "$INPUT_MODE" != "probe" ] && [ -n "$INPUT_PATHS" ]; then
           while IFS= read -r -d '' p; do
             path_args+=("$p")
-          done < <("$PY" -c 'import os, shlex, sys; sys.stdout.write("".join(p + "\0" for p in shlex.split(os.environ.get("INPUT_PATHS", ""))))')
+          done < <("$PY" -c 'import os, shlex, sys
+        raw = os.environ.get("INPUT_PATHS", "")
+        parts = []
+        for tok in shlex.split(raw, posix=False):
+            if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ("\"", "\x27"):
+                tok = tok[1:-1]
+            parts.append(tok)
+        sys.stdout.write("".join(p + "\0" for p in parts))')
         fi
 
         need_json=0
@@ -167,21 +173,27 @@ runs:
           need_json=1
         fi
 
-        run_format="$INPUT_FORMAT"
+        report_path=""
+        json_file=""
         if [ "$need_json" -eq 1 ]; then
-          run_format="json"
+          if [ -n "$INPUT_JSON_OUTPUT" ]; then
+            json_file="$INPUT_JSON_OUTPUT"
+            report_path="$INPUT_JSON_OUTPUT"
+          else
+            json_file="$RUNNER_TEMP/gfm-math-lint-report.json"
+          fi
         fi
 
         cmd=("$BIN" "$INPUT_MODE")
         if [ "$INPUT_MODE" = "check" ] || [ "$INPUT_MODE" = "fix" ]; then
-          cmd+=("--target" "$INPUT_TARGET" "--format" "$run_format")
+          cmd+=("--target" "$INPUT_TARGET" "--format" "$INPUT_FORMAT")
           if [ -n "$INPUT_CONFIG" ]; then
             cmd+=("--config" "$INPUT_CONFIG")
           fi
         elif [ "$INPUT_MODE" = "check-shell" ]; then
-          cmd+=("--format" "$run_format")
+          cmd+=("--format" "$INPUT_FORMAT")
         elif [ "$INPUT_MODE" = "verify" ]; then
-          cmd+=("--format" "$run_format")
+          cmd+=("--format" "$INPUT_FORMAT")
           if [ -n "$INPUT_CONFIG" ]; then
             cmd+=("--config" "$INPUT_CONFIG")
           fi
@@ -195,7 +207,7 @@ runs:
             cmd+=("--no-katex")
           fi
         elif [ "$INPUT_MODE" = "probe" ]; then
-          if [ "$run_format" = "json" ]; then
+          if [ "$INPUT_FORMAT" = "json" ]; then
             cmd+=("--format" "json")
           fi
           if [ "$INPUT_OFFLINE_PROBE" = "true" ]; then
@@ -203,85 +215,30 @@ runs:
           fi
         fi
 
+        if [ -n "$json_file" ]; then
+          cmd+=("--json-report" "$json_file")
+        fi
+
         if [ "$INPUT_MODE" != "probe" ] && [ "${#path_args[@]}" -gt 0 ]; then
           cmd+=("${path_args[@]}")
         fi
 
-        report_path=""
-        if [ "$need_json" -eq 1 ]; then
-          if [ -n "$INPUT_JSON_OUTPUT" ]; then
-            mkdir -p "$(dirname "$INPUT_JSON_OUTPUT")"
-            json_file="$INPUT_JSON_OUTPUT"
-            report_path="$INPUT_JSON_OUTPUT"
-          else
-            json_file="$RUNNER_TEMP/gfm-math-lint-report.json"
-          fi
-
-          set +e
-          "${cmd[@]}" > "$json_file"
-          exit_code=$?
-          set -e
-
-          if [ "$INPUT_FORMAT" = "json" ]; then
-            cat "$json_file"
-          else
-            REPORT_JSON_FILE="$json_file" "$PY" - << 'PYEOF'
-        import json, os, sys
-        from gfm_math_lint.linter import _escape_workflow_data, _escape_workflow_property
-
-        path = os.environ["REPORT_JSON_FILE"]
-        fmt = os.environ.get("INPUT_FORMAT", "github")
-        mode = os.environ.get("INPUT_MODE", "check")
-        try:
-            data = json.loads(open(path, encoding="utf-8").read())
-        except Exception:
-            sys.exit(0)
-
-        if mode in ("check", "fix"):
-            for f in data.get("files", []):
-                fpath = f.get("file", "")
-                if mode == "fix" and f.get("modified") and fmt == "text":
-                    print(f"Fixed {len(f.get('fixed_violations', []))} violation(s) in {fpath}")
-                for v in f.get("remaining_violations", []):
-                    if fmt == "github":
-                        print(f"::{v.get('severity', 'error')} file={_escape_workflow_property(fpath)},line={v.get('line', 1)},col={v.get('col', 1)},title={_escape_workflow_property(v.get('rule_id', ''))}::{_escape_workflow_data(v.get('message', ''))}")
-                    else:
-                        print(f"{fpath}:{v.get('line', 1)}:{v.get('col', 1)}: [{v.get('rule_id', '')}] ({v.get('severity', 'error')}) {v.get('message', '')}")
-        elif mode == "check-shell":
-            for f in data.get("files", []):
-                fpath = f.get("file", "")
-                for v in f.get("violations", []):
-                    if fmt == "github":
-                        print(f"::{v.get('severity', 'error')} file={_escape_workflow_property(fpath)},line={v.get('line', 1)},col={v.get('col', 1)},title={_escape_workflow_property(v.get('rule_id', ''))}::{_escape_workflow_data(v.get('message', ''))}")
-                    else:
-                        print(f"{fpath}:{v.get('line', 1)}:{v.get('col', 1)}: [{v.get('rule_id', '')}] ({v.get('severity', 'error')}) {v.get('message', '')}")
-        elif mode == "verify":
-            for f in data.get("files", []):
-                fpath = f.get("file", "")
-                if fmt == "text":
-                    print(f"{fpath}: Recognized {f.get('received_count', 0)}/{f.get('intended_count', 0)} math spans")
-                for iss in f.get("issues", []):
-                    if fmt == "github":
-                        lvl = "warning" if iss.get("severity") == "warning" else "error"
-                        print(f"::{lvl} file={_escape_workflow_property(fpath)},title={_escape_workflow_property(iss.get('category', ''))}::{_escape_workflow_data(iss.get('message', ''))}")
-                    else:
-                        print(f"{fpath}: [{iss.get('category', '')}] {iss.get('message', '')}")
-        elif mode == "probe":
-            print(f"GFM Probe Calibration ({data.get('mode', 'remote')} mode): {data.get('passed', 0)}/{data.get('total', 0)} passed")
-            for res in data.get("results", []):
-                if not res.get("passed", True):
-                    if fmt == "github":
-                        print(f"::error title={_escape_workflow_property(res.get('probe_id', ''))}::{_escape_workflow_data(res.get('detail', ''))}")
-                    else:
-                        print(f"  [FAIL] {res.get('probe_id', '')} ({res.get('name', '')}): {res.get('detail', '')}")
-        PYEOF
-          fi
-        else
-          set +e
-          "${cmd[@]}"
-          exit_code=$?
-          set -e
+        # Scope GITHUB_TOKEN/GH_TOKEN strictly to modes that perform GitHub API calls.
+        need_token=0
+        if [ "$INPUT_MODE" = "probe" ] && [ "$INPUT_OFFLINE_PROBE" != "true" ]; then
+          need_token=1
+        elif [ "$INPUT_MODE" = "verify" ] && [ "$INPUT_REMOTE_VERIFY" = "true" ]; then
+          need_token=1
         fi
+
+        set +e
+        if [ "$need_token" -eq 1 ]; then
+          GITHUB_TOKEN="$INPUT_GITHUB_TOKEN" GH_TOKEN="$INPUT_GITHUB_TOKEN" "${cmd[@]}"
+        else
+          "${cmd[@]}"
+        fi
+        exit_code=$?
+        set -e
 
         {
           echo "exit-code=$exit_code"
@@ -291,13 +248,24 @@ runs:
         if [ "$INPUT_POST_COMMENT" = "true" ] && [ "$exit_code" -ne 0 ] && [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
           comment_file="$RUNNER_TEMP/gfm-math-lint-comment.md"
           REPORT_JSON_FILE="$json_file" ACTION_EXIT_CODE="$exit_code" "$PY" - << 'PYEOF' > "$comment_file"
-        import json, os
+        import json, os, re
+        from gfm_math_lint import SAFE_SUBSET_DOCS_URL
+
+        def code_span(text: str) -> str:
+            clean = " ".join(text.splitlines()).strip()
+            runs = [len(m.group(0)) for m in re.finditer(r"`+", clean)]
+            fence = "`" * (max(runs, default=0) + 1)
+            if clean.startswith("`") or clean.endswith("`"):
+                return f"{fence} {clean} {fence}"
+            return f"{fence}{clean}{fence}"
 
         mode = os.environ.get("INPUT_MODE", "check")
         target = os.environ.get("INPUT_TARGET", "dual")
         exit_code = os.environ.get("ACTION_EXIT_CODE", "1")
         path = os.environ["REPORT_JSON_FILE"]
+        marker = f"<!-- gfm-math-lint-action:{mode} -->"
         lines = [
+            marker,
             f"## gfm-math-lint Report (`{mode}`)",
             "",
             f"- **Target profile:** `{target}`",
@@ -313,12 +281,17 @@ runs:
             for f in data.get("files", []):
                 fpath = f.get("file", "")
                 for v in f.get("remaining_violations", f.get("violations", [])):
-                    findings.append(f"- `{fpath}:{v.get('line', 1)}` **[{v.get('rule_id', '')}]** {v.get('message', '')}")
+                    loc = code_span(f"{fpath}:{v.get('line', 1)}")
+                    msg = code_span(v.get("message", ""))
+                    findings.append(f"- {loc} **[{v.get('rule_id', '')}]** {msg}")
                 for iss in f.get("issues", []):
-                    findings.append(f"- `{fpath}` **[{iss.get('category', '')}]** {iss.get('message', '')}")
+                    loc = code_span(fpath)
+                    msg = code_span(iss.get("message", ""))
+                    findings.append(f"- {loc} **[{iss.get('category', '')}]** {msg}")
             for res in data.get("results", []):
                 if not res.get("passed", True):
-                    findings.append(f"- **[{res.get('probe_id', '')}]** ({res.get('name', '')}) {res.get('detail', '')}")
+                    detail = code_span(res.get("detail", ""))
+                    findings.append(f"- **[{res.get('probe_id', '')}]** ({res.get('name', '')}) {detail}")
             if findings:
                 lines.append("")
                 lines.append("### Findings")
@@ -329,11 +302,61 @@ runs:
             pass
         lines.extend([
             "",
-            "- **Reference:** [Safe Subset Cheat Sheet](https://github.com/jacobhammond/gfm-math-lint/blob/main/docs/safe-subset-cheatsheet.md)",
+            f"- **Reference:** [Safe Subset Cheat Sheet]({SAFE_SUBSET_DOCS_URL})",
         ])
         print("\n".join(lines))
         PYEOF
-          if ! "$BIN" comment --pr "$PR_NUMBER" --file "$comment_file"; then
+          if ! GITHUB_TOKEN="$INPUT_GITHUB_TOKEN" GH_TOKEN="$INPUT_GITHUB_TOKEN" \
+            COMMENT_FILE="$comment_file" GFM_BIN="$BIN" "$PY" - << 'PYEOF'
+        import json, os, shutil, subprocess, sys
+
+        mode = os.environ.get("INPUT_MODE", "check")
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        pr_number = os.environ["PR_NUMBER"]
+        comment_file = os.environ["COMMENT_FILE"]
+        gfm_bin = os.environ["GFM_BIN"]
+        marker = f"<!-- gfm-math-lint-action:{mode} -->"
+        body = open(comment_file, encoding="utf-8").read()
+
+        gh_bin = shutil.which("gh")
+        existing_id = None
+        if gh_bin and repo:
+            list_proc = subprocess.run(
+                [gh_bin, "api", "--paginate", "--slurp", f"repos/{repo}/issues/{pr_number}/comments"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            if list_proc.returncode == 0:
+                try:
+                    pages = json.loads(list_proc.stdout)
+                    for page in pages:
+                        if isinstance(page, list):
+                            for item in page:
+                                if isinstance(item, dict) and marker in str(item.get("body", "")):
+                                    existing_id = item.get("id")
+                except Exception:
+                    existing_id = None
+
+        if gh_bin and repo and existing_id is not None:
+            patch_proc = subprocess.run(
+                [gh_bin, "api", "-X", "PATCH", f"repos/{repo}/issues/comments/{existing_id}", "--input", "-"],
+                input=json.dumps({"body": body}),
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+            sys.exit(patch_proc.returncode)
+
+        cmd = [gfm_bin, "comment", "--pr", pr_number, "--file", comment_file]
+        if repo:
+            cmd.extend(["--repo", repo])
+        post_proc = subprocess.run(cmd, check=False, timeout=30)
+        sys.exit(post_proc.returncode)
+        PYEOF
+          then
             echo "::warning::Failed to post PR summary comment (ensure pull-requests: write permission)."
           fi
         fi

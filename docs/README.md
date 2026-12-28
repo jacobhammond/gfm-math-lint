@@ -45,3 +45,4 @@ Historical records of key architectural and technical trade-offs:
 - [ADR 0004: Live GitHub API Rendering Oracle](adr/0004-live-github-api-oracle.md)
 - [ADR 0005: Hierarchical Block-Context Tracking & CommonMark Math Emulator](adr/0005-hierarchical-block-context.md)
 - [ADR 0006: Privacy-First Differential Verification & Synthetic Probe Calibration](adr/0006-privacy-first-differential-verification.md)
+- [ADR 0007: Composite GitHub Action Architecture & Security Boundaries](adr/0007-composite-github-action.md)

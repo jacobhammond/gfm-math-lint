@@ -18,8 +18,8 @@ Composite GitHub Action for running **gfm-math-lint** in CI workflows: lint Mark
 | `strict-katex` | `"false"` | Pass `--strict-katex` to `verify`. |
 | `no-katex` | `"false"` | Pass `--no-katex` to `verify`. |
 | `json-output` | `""` | Optional file path to save a structured JSON diagnostic report. |
-| `post-comment` | `"false"` | Post a PR summary comment via `gfm-math-lint comment` when violations occur (requires `pull-requests: write`). |
-| `github-token` | `${{ github.token }}` | Token passed to `probe`, `verify --remote`, or `post-comment`. |
+| `post-comment` | `"false"` | Create or update a marker-tagged PR summary comment when violations occur (requires `pull-requests: write`). |
+| `github-token` | `${{ github.token }}` | Token passed only to `probe`, `verify --remote`, or `post-comment`. |
 
 ## Outputs
 
@@ -43,7 +43,7 @@ jobs:
   gfm-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lint Markdown math & diagrams
         uses: jacobhammond/gfm-math-lint/actions/gfm-math-lint-action@v1.0.0
         with:
@@ -107,7 +107,7 @@ jobs:
   pr-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jacobhammond/gfm-math-lint/actions/gfm-math-lint-action@v1.0.0
         with:
           mode: check

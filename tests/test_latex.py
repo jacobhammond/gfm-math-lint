@@ -154,6 +154,12 @@ def test_validate_latex_flags_mathjax_unsupported_macros() -> None:
     assert thick_issues[0].category == "mathjax-unsupported-macro"
     assert r"\mkern 5mu" in thick_issues[0].message
 
+    # Line break \\ immediately followed by \medspace (\\\medspace) must be flagged; \\medspace must not
+    lb_issues = validate_latex(r"a \\\medspace b", display=True)
+    assert len(lb_issues) == 1
+    assert lb_issues[0].category == "mathjax-unsupported-macro"
+    assert validate_latex(r"a \\medspace b", display=True) == []
+
     assert validate_latex(r"a \mkern 4mu b + c \mkern 5mu d + e \negmedspace f + g \negthickspace h") == []
 
     report = verify_markdown_detailed("$$\na \\thickspace b\n$$\n", use_katex=False)

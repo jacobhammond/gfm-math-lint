@@ -55,7 +55,7 @@ _VALID_NAMED_DELIMITERS: frozenset[str] = frozenset(
 )
 _TEXT_MODE_COMMANDS: frozenset[str] = frozenset({"text", "textrm", "textit", "textbf", "texttt", "textsf"})
 _FRAC_COMMANDS: frozenset[str] = frozenset({"frac", "dfrac", "tfrac", "cfrac"})
-_MATHJAX_UNSUPPORTED_MACROS: dict[str, str] = {
+MATHJAX_UNSUPPORTED_MACROS: dict[str, str] = {
     "medspace": r"\mkern 4mu",
     "thickspace": r"\mkern 5mu",
 }
@@ -350,8 +350,8 @@ def validate_latex(tex: str, display: bool = False) -> list[LaTeXIssue]:
                                 offset=i,
                             )
                         )
-                elif cmd in _MATHJAX_UNSUPPORTED_MACROS:
-                    replacement = _MATHJAX_UNSUPPORTED_MACROS[cmd]
+                elif cmd in MATHJAX_UNSUPPORTED_MACROS:
+                    replacement = MATHJAX_UNSUPPORTED_MACROS[cmd]
                     issues.append(
                         LaTeXIssue(
                             category="mathjax-unsupported-macro",

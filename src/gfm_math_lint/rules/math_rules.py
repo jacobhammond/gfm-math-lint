@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 from gfm_math_lint.emulator import BLOCK_INTERRUPT_RE, find_colliding_math_underscores, has_block_interrupt
 from gfm_math_lint.fixer import LintEdit
+from gfm_math_lint.latex import MATHJAX_UNSUPPORTED_MACROS
 from gfm_math_lint.rules.base import Rule, Violation
 from gfm_math_lint.tokenizer import (
     DISPLAY_MATH_LINE_RE,
@@ -42,15 +43,11 @@ BACKSLASH_PUNCT_PATTERNS = [
 
 MATHJAX_UNSUPPORTED_SPACE_PATTERNS = [
     (
-        re.compile(r"(?<!\\)\\medspace(?![a-zA-Z])"),
-        "\\mkern 4mu",
-        "Replace \\medspace with \\mkern 4mu (\\medspace is undefined in GitHub MathJax)",
-    ),
-    (
-        re.compile(r"(?<!\\)\\thickspace(?![a-zA-Z])"),
-        "\\mkern 5mu",
-        "Replace \\thickspace with \\mkern 5mu (\\thickspace is undefined in GitHub MathJax)",
-    ),
+        re.compile(rf"\\{macro}(?![a-zA-Z])"),
+        replacement,
+        f"Replace \\{macro} with {replacement} (\\{macro} is undefined in GitHub MathJax)",
+    )
+    for macro, replacement in MATHJAX_UNSUPPORTED_MACROS.items()
 ]
 
 RELATIONAL_LT_RE = re.compile(r"<([a-zA-Z])")

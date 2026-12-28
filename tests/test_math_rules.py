@@ -368,11 +368,12 @@ def test_rule_m05_repairs_mathjax_undefined_medspace_thickspace() -> None:
     assert_idempotent(rule, repro, repro_expected)
 
     # Existing \medspace / \thickspace in inline, backtick math, display math, and list-nested ```math
+    # Includes \\\medspace (linebreak \\ followed immediately by \medspace) vs \\medspace (escaped backslash).
     legacy = (
         "Inline $a\\medspace b + c\\thickspace - d$ and backtick $`e\\medspace + f\\thickspace g`$;\n"
         "safe $\\negmedspace x + \\negthickspace y$.\n\n"
         "$$\n"
-        "u \\medspace - \\thickspace v \\\\medspace\n"
+        "u \\medspace - \\thickspace v \\\\medspace + w \\\\\\medspace x\n"
         "$$\n\n"
         "* List item:\n"
         "  ```math\n"
@@ -383,7 +384,7 @@ def test_rule_m05_repairs_mathjax_undefined_medspace_thickspace() -> None:
         "Inline $a\\mkern 4mu b + c\\mkern 5mu - d$ and backtick $`e\\mkern 4mu + f\\mkern 5mu g`$;\n"
         "safe $\\negmedspace x + \\negthickspace y$.\n\n"
         "$$\n"
-        "u \\mkern 4mu - \\mkern 5mu v \\\\medspace\n"
+        "u \\mkern 4mu - \\mkern 5mu v \\\\medspace + w \\\\\\mkern 4mu x\n"
         "$$\n\n"
         "* List item:\n"
         "  ```math\n"
@@ -392,11 +393,26 @@ def test_rule_m05_repairs_mathjax_undefined_medspace_thickspace() -> None:
     )
     assert_idempotent(rule, legacy, legacy_expected)
 
-    # Full linter convergence on ```math fence containing \thickspace
+    # Full linter convergence on ```math fence containing \thickspace and \\\medspace (fix/verify parity)
     fence_doc = "```math\na \\thickspace b\n```\n"
     res = Linter().lint_string(fence_doc, fix=True)
     assert res.fixed_content == "$$\na \\mkern 5mu b\n$$\n"
     assert res.remaining_violations == []
+
+    from gfm_math_lint.verifier import verify_markdown_detailed
+
+    tricky_doc = "$$\na \\\\\\medspace b\n$$\n"
+    tricky_res = Linter().lint_string(tricky_doc, fix=True)
+    assert "\\medspace" not in tricky_res.fixed_content
+    assert not any(
+        iss.category == "mathjax-unsupported-macro"
+        for iss in verify_markdown_detailed(tricky_res.fixed_content, use_katex=False).issues
+    )
+
+    tricky_backtick = "Inline $`a \\\\\\medspace b`$ here.\n"
+    tricky_bt_res = Linter().lint_string(tricky_backtick, fix=True)
+    assert tricky_bt_res.fixed_content == "Inline $`a \\\\\\mkern 4mu b`$ here.\n"
+    assert verify_markdown_detailed(tricky_bt_res.fixed_content, use_katex=False).issues == []
 
 
 def test_rule_m06_ignores_closed_html_tags() -> None:

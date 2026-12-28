@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from gfm_math_lint._version import __version__
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -12,7 +14,9 @@ if TYPE_CHECKING:
     from gfm_math_lint.tokenizer import DocumentZone
 
 
-SAFE_SUBSET_DOCS_URL = "https://github.com/jacobhammond/gfm-math-lint/blob/main/docs/safe-subset-cheatsheet.md"
+SAFE_SUBSET_DOCS_URL = (
+    f"https://github.com/jacobhammond/gfm-math-lint/blob/v{__version__}/docs/safe-subset-cheatsheet.md"
+)
 
 _RULE_CHEATSHEET_ANCHORS: dict[str, str] = {
     "GFM-M05": "#letter-named-macros",
@@ -47,6 +51,23 @@ _RULE_CHEATSHEET_ANCHORS: dict[str, str] = {
     "GFM-E01": "#github-probe-ground-truth",
 }
 
+_VERIFICATION_CATEGORY_ANCHORS: dict[str, str] = {
+    "span-count-mismatch": "#github-probe-ground-truth",
+    "span-dropped": "#github-probe-ground-truth",
+    "span-mutated": "#github-probe-ground-truth",
+    "table-mismatch": "#inline-math-and-tables",
+    "pseudo-code-stacking": "#inline-math-and-tables",
+    "katex-error": "#letter-named-macros",
+    "katex-warning": "#letter-named-macros",
+    "latex-syntax": "#letter-named-macros",
+    "mathjax-unsupported-macro": "#letter-named-macros",
+    "unbalanced-braces": "#letter-named-macros",
+    "unmatched-environment": "#letter-named-macros",
+    "unmatched-delimiter": "#letter-named-macros",
+    "unrendered-math": "#letter-named-macros",
+    "tag-pollution": "#letter-named-macros",
+}
+
 
 def get_safe_subset_url(rule_id: str | None = None) -> str:
     """Return the Safe Subset Cheat Sheet URL (with section anchor for known rule IDs)."""
@@ -60,16 +81,8 @@ def get_verification_docs_url(category: str | None = None) -> str:
     """Return the Safe Subset Cheat Sheet URL for a `VerificationIssue.category`."""
     if not category:
         return SAFE_SUBSET_DOCS_URL
-    cat = category.lower()
-    if cat.startswith("span-"):
-        return f"{SAFE_SUBSET_DOCS_URL}#github-probe-ground-truth"
-    if cat.startswith("mermaid-"):
-        return f"{SAFE_SUBSET_DOCS_URL}#mermaid-diagrams"
-    if cat.startswith("table-"):
-        return f"{SAFE_SUBSET_DOCS_URL}#inline-math-and-tables"
-    if cat.startswith(("katex-", "latex-", "mathjax-", "unrendered-", "tag-")):
-        return f"{SAFE_SUBSET_DOCS_URL}#letter-named-macros"
-    return SAFE_SUBSET_DOCS_URL
+    anchor = _VERIFICATION_CATEGORY_ANCHORS.get(category.lower(), "")
+    return f"{SAFE_SUBSET_DOCS_URL}{anchor}"
 
 
 @dataclass(frozen=True)

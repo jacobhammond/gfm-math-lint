@@ -5,9 +5,9 @@ Linter and auto-fixer for GitHub-Flavored Markdown math (MathJax), tables, code 
 
 from __future__ import annotations
 
-from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
+from gfm_math_lint._version import __version__
 from gfm_math_lint.config import LintConfig, load_config
 from gfm_math_lint.linter import Linter, LintResult, SpanDiffTelemetry
 from gfm_math_lint.rules.base import SAFE_SUBSET_DOCS_URL, Rule, Violation, get_safe_subset_url
@@ -24,11 +24,6 @@ if TYPE_CHECKING:
         verify_markdown,
         verify_markdown_detailed,
     )
-
-try:
-    __version__ = metadata.version("gfm-math-lint")
-except metadata.PackageNotFoundError:
-    __version__ = "1.0.0"
 
 __all__: list[str] = [
     "SAFE_SUBSET_DOCS_URL",

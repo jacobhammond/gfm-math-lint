@@ -1,6 +1,6 @@
 version: '1.0'
 description: GFM Math Lint Conformance Benchmark Corpus Manifest
-total_scenarios: 156
+total_scenarios: 157
 scenarios:
 - id: syn_001
   path: synthetic/syn_001_inline_single_subscript_inline_dollar_root_prose.md
@@ -1387,6 +1387,15 @@ scenarios:
   structural_tags:
   - regression:reg_24
   - delimiter:inline_dollar
+- id: syn_149
+  path: synthetic/syn_149_reg_27_mathjax_undefined_spacing_macros.md
+  category: synthetic
+  description: 'REG-27: MathJax-Undefined medspace and thickspace Macros'
+  expected_rules:
+  - GFM-M05
+  structural_tags:
+  - regression:reg_27
+  - construct:spacing_macros
 - id: reg_01
   path: regressions/reg_01_subscript_collision.md
   category: regressions
