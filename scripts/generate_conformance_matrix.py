@@ -642,6 +642,19 @@ def generate_edge_case_variations() -> list[dict[str, Any]]:
             "expected_rules": ["GFM-M15"],
             "structural_tags": ["regression:reg_24", "delimiter:inline_dollar"],
         },
+        {
+            "filename_slug": "reg_27_mathjax_undefined_spacing_macros",
+            "title": "REG-27: MathJax-Undefined medspace and thickspace Macros",
+            "content": (
+                "# REG-27: MathJax-Undefined Spacing Macros\n\n"
+                "Inline $a\\medspace b + c\\thickspace d$ and display:\n\n"
+                "$$\n"
+                "f(x) = a \\thickspace - \\thickspace b \\medspace c\n"
+                "$$\n"
+            ),
+            "expected_rules": ["GFM-M05"],
+            "structural_tags": ["regression:reg_27", "construct:spacing_macros"],
+        },
     ]
     return variations
 

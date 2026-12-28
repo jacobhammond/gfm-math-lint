@@ -6,10 +6,10 @@ import argparse
 import json
 import os
 import sys
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+from gfm_math_lint._version import __version__
 from gfm_math_lint.comment import create_issue, create_pr, post_comment, preview_markdown
 from gfm_math_lint.config import load_config
 from gfm_math_lint.linter import (
@@ -22,6 +22,7 @@ from gfm_math_lint.linter import (
     violation_to_dict,
 )
 from gfm_math_lint.probe import run_probes
+from gfm_math_lint.rules.base import SAFE_SUBSET_DOCS_URL, get_verification_docs_url
 from gfm_math_lint.rules.shell_rules import RuleS01
 from gfm_math_lint.verifier import (
     VerificationIssue,
@@ -34,10 +35,16 @@ from gfm_math_lint.verifier import (
 
 def get_version() -> str:
     """Get package version."""
-    try:
-        return metadata.version("gfm-math-lint")
-    except metadata.PackageNotFoundError:
-        return "0.4.0"
+    return __version__
+
+
+def _write_json_report(report_path: str | None, payload: dict[str, Any]) -> None:
+    """Write structured JSON diagnostics payload to ``report_path`` if specified."""
+    if not report_path:
+        return
+    out_path = Path(report_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -45,6 +52,7 @@ def get_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gfm-math-lint",
         description="Linter and auto-fixer for GitHub-Flavored Markdown math, tables, code fences, and Mermaid",
+        epilog=f"Safe Subset Cheat Sheet: {SAFE_SUBSET_DOCS_URL}",
     )
     parser.add_argument(
         "-V",
@@ -73,6 +81,10 @@ def get_parser() -> argparse.ArgumentParser:
         default=None,
         help="Target rendering engine profile (dual, github, vscode)",
     )
+    check_parser.add_argument(
+        "--json-report",
+        help="Optional file path to write structured JSON diagnostics alongside --format output",
+    )
 
     # fix subcommand (shortcut for check --fix)
     fix_parser = subparsers.add_parser("fix", help="Automatically fix detected violations in-place")
@@ -90,6 +102,10 @@ def get_parser() -> argparse.ArgumentParser:
         default=None,
         help="Target rendering engine profile (dual, github, vscode)",
     )
+    fix_parser.add_argument(
+        "--json-report",
+        help="Optional file path to write structured JSON diagnostics alongside --format output",
+    )
 
     # check-shell subcommand
     shell_parser = subparsers.add_parser(
@@ -102,6 +118,10 @@ def get_parser() -> argparse.ArgumentParser:
         choices=["text", "github", "json"],
         default="text",
         help="Output format (default: text)",
+    )
+    shell_parser.add_argument(
+        "--json-report",
+        help="Optional file path to write structured JSON diagnostics alongside --format output",
     )
 
     # comment subcommand
@@ -169,6 +189,10 @@ def get_parser() -> argparse.ArgumentParser:
         default="text",
         help="Output format (default: text)",
     )
+    verify_parser.add_argument(
+        "--json-report",
+        help="Optional file path to write structured JSON diagnostics alongside --format output",
+    )
 
     # probe subcommand
     probe_parser = subparsers.add_parser(
@@ -186,6 +210,10 @@ def get_parser() -> argparse.ArgumentParser:
         choices=["text", "json"],
         default="text",
         help="Output format (default: text)",
+    )
+    probe_parser.add_argument(
+        "--json-report",
+        help="Optional file path to write structured JSON diagnostics alongside --format output",
     )
 
     return parser
@@ -291,7 +319,10 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     total_violations = 0
     total_modified = 0
+    total_would_modify = 0
     is_json = args.format == "json"
+    json_report_path: str | None = getattr(args, "json_report", None)
+    collect_json = is_json or bool(json_report_path)
     json_files: list[dict[str, Any]] = []
     total_fixed_count = 0
     total_remaining_count = 0
@@ -310,7 +341,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         except (OSError, UnicodeDecodeError) as e:
             sys.stderr.write(f"Error reading {file_path}: {e}\n")
             total_violations += 1
-            if is_json:
+            if collect_json:
                 json_files.append(
                     {
                         "file": str(file_path),
@@ -328,20 +359,35 @@ def cmd_check(args: argparse.Namespace) -> int:
             sys.stderr.write(f"Internal error processing {file_path}: {e}\n")
             return 2
 
-        if is_json:
-            if args.fix:
-                entry = res.to_json_dict(target=config.target)
-                total_fixed_count += len(res.fixed_violations)
-                total_remaining_count += len(res.remaining_violations)
-                total_intended_spans += res.span_diff.intended_count
-                total_received_spans += res.span_diff.received_count
-                total_span_diffs += len(res.span_diff.diffs)
-                total_violations += len(res.remaining_violations)
-                if res.modified:
-                    total_modified += 1
-            else:
-                init_sd = res.initial_span_diff
-                entry = {
+        if args.fix:
+            total_fixed_count += len(res.fixed_violations)
+            total_remaining_count += len(res.remaining_violations)
+            total_intended_spans += res.span_diff.intended_count
+            total_received_spans += res.span_diff.received_count
+            total_span_diffs += len(res.span_diff.diffs)
+            total_violations += len(res.remaining_violations)
+            if res.modified:
+                total_modified += 1
+            if collect_json:
+                json_files.append(res.to_json_dict(target=config.target))
+            if not is_json:
+                if args.diff and res.diff:
+                    sys.stdout.write(res.diff)
+                if res.modified and args.format == "text":
+                    sys.stdout.write(f"Fixed {len(res.fixed_violations)} violation(s) in {file_path}\n")
+                for v in res.remaining_violations:
+                    sys.stdout.write(format_fn(v, str(file_path)) + "\n")
+        else:
+            init_sd = res.initial_span_diff
+            total_remaining_count += len(res.violations)
+            total_intended_spans += init_sd.intended_count
+            total_received_spans += init_sd.received_count
+            total_span_diffs += len(init_sd.diffs)
+            total_violations += len(res.violations)
+            if args.diff and res.modified:
+                total_would_modify += 1
+            if collect_json:
+                entry: dict[str, Any] = {
                     "file": res.file_path,
                     "target": config.target,
                     "modified": False,
@@ -357,40 +403,14 @@ def cmd_check(args: argparse.Namespace) -> int:
                 if args.diff:
                     entry["would_modify"] = res.modified
                     entry["diff"] = res.diff
-                total_remaining_count += len(res.violations)
-                total_intended_spans += init_sd.intended_count
-                total_received_spans += init_sd.received_count
-                total_span_diffs += len(init_sd.diffs)
-                total_violations += len(res.violations)
-            json_files.append(entry)
-        else:
-            total_fixed_count += len(res.fixed_violations)
-            total_remaining_count += len(res.remaining_violations)
-            total_intended_spans += res.span_diff.intended_count
-            total_received_spans += res.span_diff.received_count
-            total_span_diffs += len(res.span_diff.diffs)
-
-            if args.diff and res.diff:
-                sys.stdout.write(res.diff)
-
-            if args.fix:
-                if res.modified and args.format == "text":
-                    sys.stdout.write(f"Fixed {len(res.fixed_violations)} violation(s) in {file_path}\n")
-                for v in res.remaining_violations:
-                    sys.stdout.write(format_fn(v, str(file_path)) + "\n")
-                total_violations += len(res.remaining_violations)
-            else:
+                json_files.append(entry)
+            if not is_json:
+                if args.diff and res.diff:
+                    sys.stdout.write(res.diff)
                 for v in res.violations:
                     sys.stdout.write(format_fn(v, str(file_path)) + "\n")
-                total_violations += len(res.violations)
 
-            if res.modified:
-                total_modified += 1
-
-        if not is_json and args.diff and res.modified and not args.fix:
-            total_modified += 1
-
-    if is_json:
+    if collect_json:
         payload = {
             "version": get_version(),
             "command": "fix" if args.fix else "check",
@@ -407,11 +427,16 @@ def cmd_check(args: argparse.Namespace) -> int:
             },
             "files": json_files,
         }
-        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        if is_json:
+            sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        _write_json_report(json_report_path, payload)
+
+    if args.format == "text" and total_violations > 0:
+        sys.stderr.write(f"Hint: Safe Subset Cheat Sheet: {SAFE_SUBSET_DOCS_URL}\n")
 
     if args.fix:
         return 1 if total_violations > 0 else 0
-    if total_violations > 0 or total_modified > 0:
+    if total_violations > 0 or total_modified > 0 or total_would_modify > 0:
         return 1
     return 0
 
@@ -427,6 +452,8 @@ def cmd_check_shell(args: argparse.Namespace) -> int:
     rule = RuleS01()
     total_violations = 0
     is_json = args.format == "json"
+    json_report_path: str | None = getattr(args, "json_report", None)
+    collect_json = is_json or bool(json_report_path)
     json_files: list[dict[str, Any]] = []
 
     format_fn = format_violation_github if args.format == "github" else format_violation_text
@@ -446,20 +473,20 @@ def cmd_check_shell(args: argparse.Namespace) -> int:
         lines = content.splitlines(keepends=True)
         violations = rule.check(lines, [], str(file_path))
 
-        if is_json:
+        if collect_json:
             json_files.append(
                 {
                     "file": str(file_path),
                     "violations": [violation_to_dict(v) for v in violations],
                 }
             )
-        else:
+        if not is_json:
             for v in violations:
                 sys.stdout.write(format_fn(v, str(file_path)) + "\n")
 
         total_violations += len(violations)
 
-    if is_json:
+    if collect_json:
         payload = {
             "version": get_version(),
             "command": "check-shell",
@@ -469,7 +496,12 @@ def cmd_check_shell(args: argparse.Namespace) -> int:
             },
             "files": json_files,
         }
-        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        if is_json:
+            sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        _write_json_report(json_report_path, payload)
+
+    if args.format == "text" and total_violations > 0:
+        sys.stderr.write(f"Hint: Safe Subset Cheat Sheet: {SAFE_SUBSET_DOCS_URL}\n")
 
     if total_violations > 0:
         return 1
@@ -588,6 +620,7 @@ def _verification_issue_to_dict(issue: VerificationIssue) -> dict[str, Any]:
         "severity": issue.severity,
         "message": issue.message,
         "snippet": issue.snippet,
+        "docs_url": get_verification_docs_url(issue.category),
     }
 
 
@@ -619,6 +652,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     is_stdout = getattr(args, "stdout", False)
     is_remote = getattr(args, "remote", False)
     is_json = getattr(args, "format", "text") == "json"
+    json_report_path: str | None = getattr(args, "json_report", None)
+    collect_json = is_json or bool(json_report_path)
     use_katex = not getattr(args, "no_katex", False)
     strict_katex = getattr(args, "strict_katex", False)
     preview_dir_arg = getattr(args, "preview_dir", None)
@@ -661,7 +696,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         error_count = sum(1 for i in report.issues if i.severity != "warning")
         warning_count = sum(1 for i in report.issues if i.severity == "warning")
 
-        if is_json:
+        if collect_json:
             payload = _build_verify_json_payload(
                 mode=report.mode,
                 files=[
@@ -679,8 +714,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 errors=error_count,
                 warnings=warning_count,
             )
-            diag_stream.write(json.dumps(payload, indent=2) + "\n")
-        else:
+            if is_json:
+                diag_stream.write(json.dumps(payload, indent=2) + "\n")
+            _write_json_report(json_report_path, payload)
+        if not is_json:
             diag_stream.write(f"<stdin>: Recognized {report.received_count}/{report.intended_count} math spans\n")
             for issue in report.issues:
                 if args.format == "github":
@@ -710,6 +747,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         if error_count > 0:
             if not is_json:
                 sys.stderr.write(f"Verification failed: {error_count} rendering anomaly(ies) detected.\n")
+                if args.format == "text":
+                    sys.stderr.write(f"Hint: Safe Subset Cheat Sheet: {SAFE_SUBSET_DOCS_URL}\n")
             return 1
 
         if not is_json:
@@ -732,7 +771,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     filtered_files = [f for f in md_files if not config.is_file_excluded(f, root_dir)]
     if not filtered_files:
-        if is_json:
+        if collect_json:
             payload = _build_verify_json_payload(
                 mode="remote" if is_remote else "local",
                 files=[],
@@ -741,8 +780,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 errors=0,
                 warnings=0,
             )
-            diag_stream.write(json.dumps(payload, indent=2) + "\n")
-        else:
+            if is_json:
+                diag_stream.write(json.dumps(payload, indent=2) + "\n")
+            _write_json_report(json_report_path, payload)
+        if not is_json:
             sys.stderr.write("No markdown files found to verify.\n")
         return 0
 
@@ -783,7 +824,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         total_errors += file_errors
         total_warnings += file_warnings
 
-        if is_json:
+        if collect_json:
             json_files.append(
                 {
                     "file": str(file_path),
@@ -794,7 +835,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     "mermaid_previews": [str(p) for p in report.mermaid_previews],
                 }
             )
-        else:
+        if not is_json:
             diag_stream.write(f"{file_path}: Recognized {report.received_count}/{report.intended_count} math spans\n")
             for issue in report.issues:
                 if args.format == "github":
@@ -811,7 +852,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     f"Rendered {len(report.mermaid_previews)} Mermaid preview(s) for {file_path} to {preview_dir}\n"
                 )
 
-    if is_json:
+    if collect_json:
         payload = _build_verify_json_payload(
             mode="remote" if is_remote else "local",
             files=json_files,
@@ -820,7 +861,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
             errors=total_errors,
             warnings=total_warnings,
         )
-        diag_stream.write(json.dumps(payload, indent=2) + "\n")
+        if is_json:
+            diag_stream.write(json.dumps(payload, indent=2) + "\n")
+        _write_json_report(json_report_path, payload)
 
     combined_html = "\n<hr>\n".join(all_html_chunks)
 
@@ -839,6 +882,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if total_errors > 0:
         if not is_json:
             sys.stderr.write(f"Verification failed: {total_errors} rendering anomaly(ies) detected.\n")
+            if args.format == "text":
+                sys.stderr.write(f"Hint: Safe Subset Cheat Sheet: {SAFE_SUBSET_DOCS_URL}\n")
         return 1
 
     if not is_json:
@@ -857,9 +902,14 @@ def cmd_probe(args: argparse.Namespace) -> int:
         sys.stderr.write(f"Error running probes: {e}\n")
         return 2
 
-    if getattr(args, "format", "text") == "json":
-        sys.stdout.write(json.dumps(report.to_json_dict(), indent=2) + "\n")
-    else:
+    json_report_path: str | None = getattr(args, "json_report", None)
+    is_json = getattr(args, "format", "text") == "json"
+    if is_json or json_report_path:
+        payload = report.to_json_dict()
+        if is_json:
+            sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        _write_json_report(json_report_path, payload)
+    if not is_json:
         sys.stdout.write(report.format_text() + "\n")
 
     return 0 if report.all_passed else 1

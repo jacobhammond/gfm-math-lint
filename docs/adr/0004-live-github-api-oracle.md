@@ -1,7 +1,7 @@
 # ADR 0004: Live GitHub API Rendering Oracle for Visual Verification
 
 ## Status
-Accepted
+Partially Superseded by [ADR 0006](0006-privacy-first-differential-verification.md) (default verification is now local-first; the live `/markdown` API oracle is retained via `verify --remote` and `probe`)
 
 ## Date
 2026-09-30

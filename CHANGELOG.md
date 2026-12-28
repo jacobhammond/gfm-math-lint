@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
+### Added
+- **Composite GitHub Action (`actions/gfm-math-lint-action`)**: Added a reusable composite GitHub Action supporting `check`, `fix`, `verify`, `probe`, and `check-shell` modes, `--format github`/`json` output, `--json-report` sidecar output, scoped `github-token` exposure, cross-platform Linux/Windows support, and idempotent marker-tagged PR summary comments (`post-comment`).
+- **JSON Report Sidecar Flag (`--json-report PATH`)**: Added `--json-report` across `check`, `fix`, `check-shell`, `verify`, and `probe` to write structured JSON diagnostics to a file while emitting the requested `--format` (`text` or `github`) to stdout with zero output drift.
+- **Expanded Pre-Commit Hooks (`.pre-commit-hooks.yaml`)**: Added `gfm-math-fix` (`gfm-math-lint fix`) and `gfm-math-verify` (`gfm-math-lint verify`) alongside `gfm-math-lint` and `gfm-shell-lint`.
+- **One-Page Safe Subset Cheat Sheet (`docs/safe-subset-cheatsheet.md`)**: Published the dual-engine authoring cheat sheet (letter-named macros, EOL-only `\\`, column-0 `$$`, Mermaid `<br>` & `flowchart LR` + `-.->`, `GFM-T01` `\lvert...\rvert`), live-confirmed `P1`–`P11` GitHub `/markdown` Probe Ground-Truth Table, and explicit Privacy Model.
+- **Diagnostic Documentation Links (`rules/base.py`, `linter.py`, `cli.py`)**: Added version-pinned `SAFE_SUBSET_DOCS_URL` and `get_safe_subset_url()`, `"docs_url"` in JSON violation payloads, CLI `--help` epilog, and terminal diagnostic hints.
+- **Archived Field Retrospectives & ADRs 0006–0007**: Extracted Session 1 & Session 2 forensic retrospectives to `docs/retrospectives/`, added [ADR 0006](docs/adr/0006-privacy-first-differential-verification.md) and [ADR 0007](docs/adr/0007-composite-github-action.md), and refreshed `docs/README.md` and `docs/rules.md`.
+
+### Changed
+- **Production/Stable Release**: Promoted package classifier from `4 - Beta` to `5 - Production/Stable` (`1.0.0`) with all Phases 0–5 completed in `ROADMAP.md`.
+
+### Fixed
+- **MathJax-Safe Spacing Macros in `GFM-M05` & `latex.py` (closes #27)**: Updated `RuleM05` to rewrite `\:` → `\mkern 4mu` and `\;` → `\mkern 5mu` (and auto-repair existing `\medspace` / `\thickspace` macros, which are undefined in GitHub MathJax), and added `mathjax-unsupported-macro` detection in `validate_latex()` so `verify` flags them in both local and `--remote` modes.
+
 ## [0.4.0] - 2026-11-25
 
 ### Added
@@ -75,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release.
 
+[1.0.0]: https://github.com/jacobhammond/gfm-math-lint/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/jacobhammond/gfm-math-lint/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jacobhammond/gfm-math-lint/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/jacobhammond/gfm-math-lint/compare/v0.1.2...v0.2.0

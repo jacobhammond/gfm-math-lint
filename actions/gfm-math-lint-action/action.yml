@@ -1,0 +1,364 @@
+name: "GFM Math Lint"
+description: "Lint, auto-fix, verify, and probe GitHub-Flavored Markdown math, tables, code fences, and Mermaid diagrams."
+author: "Jacob Hammond"
+
+branding:
+  icon: "check-circle"
+  color: "blue"
+
+inputs:
+  mode:
+    description: "CLI subcommand to run: check, fix, verify, probe, or check-shell."
+    required: false
+    default: "check"
+  paths:
+    description: "Space-separated file or directory paths to inspect (ignored for probe)."
+    required: false
+    default: "."
+  target:
+    description: "Target rendering engine profile: dual, github, or vscode."
+    required: false
+    default: "dual"
+  format:
+    description: "Diagnostic output format: github, text, or json (probe supports text and json)."
+    required: false
+    default: "github"
+  config:
+    description: "Optional path to a pyproject.toml configuration file."
+    required: false
+    default: ""
+  version:
+    description: "gfm-math-lint version to install from PyPI (default: '1.0.0'), 'latest' for unpinned PyPI, or 'local' for action repo source."
+    required: false
+    default: "1.0.0"
+  python-version:
+    description: "Python version to provision with uv."
+    required: false
+    default: "3.11"
+  remote-verify:
+    description: "Pass --remote to verify (sends markdown to GitHub /markdown API)."
+    required: false
+    default: "false"
+  offline-probe:
+    description: "Pass --offline to probe (skips GitHub /markdown API call)."
+    required: false
+    default: "false"
+  strict-katex:
+    description: "Pass --strict-katex to verify (requires local Node katex)."
+    required: false
+    default: "false"
+  no-katex:
+    description: "Pass --no-katex to verify (disables local Node.js KaTeX validation)."
+    required: false
+    default: "false"
+  json-output:
+    description: "Optional path to write structured JSON diagnostics."
+    required: false
+    default: ""
+  post-comment:
+    description: "Create or update a PR summary comment when violations occur (requires pull-requests: write)."
+    required: false
+    default: "false"
+  github-token:
+    description: "GitHub token used only for probe, verify --remote, or post-comment."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: "Exit code returned by gfm-math-lint (0 = clean, 1 = violations/anomalies, 2 = error)."
+    value: ${{ steps.run.outputs.exit-code }}
+  report-path:
+    description: "Path to the generated JSON report when json-output is configured."
+    value: ${{ steps.run.outputs.report-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install gfm-math-lint
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        VENV_DIR="$RUNNER_TEMP/gfm-math-lint-venv"
+        uv venv --clear "$VENV_DIR"
+        if [ -x "$VENV_DIR/Scripts/python.exe" ]; then
+          PY="$VENV_DIR/Scripts/python.exe"
+        else
+          PY="$VENV_DIR/bin/python"
+        fi
+        if [ "$INPUT_VERSION" = "local" ]; then
+          uv pip install --python "$PY" "$ACTION_PATH/../.."
+        elif [ -z "$INPUT_VERSION" ] || [ "$INPUT_VERSION" = "latest" ]; then
+          uv pip install --python "$PY" "gfm-math-lint"
+        else
+          uv pip install --python "$PY" "gfm-math-lint==$INPUT_VERSION"
+        fi
+
+    - name: Run gfm-math-lint
+      id: run
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_REMOTE_VERIFY: ${{ inputs.remote-verify }}
+        INPUT_OFFLINE_PROBE: ${{ inputs.offline-probe }}
+        INPUT_STRICT_KATEX: ${{ inputs.strict-katex }}
+        INPUT_NO_KATEX: ${{ inputs.no-katex }}
+        INPUT_JSON_OUTPUT: ${{ inputs.json-output }}
+        INPUT_POST_COMMENT: ${{ inputs.post-comment }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        set -euo pipefail
+        VENV_DIR="$RUNNER_TEMP/gfm-math-lint-venv"
+        if [ -x "$VENV_DIR/Scripts/python.exe" ]; then
+          PY="$VENV_DIR/Scripts/python.exe"
+          BIN="$VENV_DIR/Scripts/gfm-math-lint.exe"
+        else
+          PY="$VENV_DIR/bin/python"
+          BIN="$VENV_DIR/bin/gfm-math-lint"
+        fi
+
+        case "$INPUT_MODE" in
+          check|fix|verify|probe|check-shell) ;;
+          *)
+            echo "::error::Invalid gfm-math-lint mode: $INPUT_MODE"
+            exit 2
+            ;;
+        esac
+
+        case "$INPUT_TARGET" in
+          dual|github|vscode) ;;
+          *)
+            echo "::error::Invalid gfm-math-lint target: $INPUT_TARGET"
+            exit 2
+            ;;
+        esac
+
+        case "$INPUT_FORMAT" in
+          github|text|json) ;;
+          *)
+            echo "::error::Invalid gfm-math-lint format: $INPUT_FORMAT"
+            exit 2
+            ;;
+        esac
+
+        path_args=()
+        if [ "$INPUT_MODE" != "probe" ] && [ -n "$INPUT_PATHS" ]; then
+          while IFS= read -r -d '' p; do
+            path_args+=("$p")
+          done < <("$PY" -c 'import os, shlex, sys
+        raw = os.environ.get("INPUT_PATHS", "")
+        parts = []
+        for tok in shlex.split(raw, posix=False):
+            if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ("\"", "\x27"):
+                tok = tok[1:-1]
+            parts.append(tok)
+        sys.stdout.write("".join(p + "\0" for p in parts))')
+        fi
+
+        need_json=0
+        if [ -n "$INPUT_JSON_OUTPUT" ] || [ "$INPUT_POST_COMMENT" = "true" ]; then
+          need_json=1
+        fi
+
+        report_path=""
+        json_file=""
+        if [ "$need_json" -eq 1 ]; then
+          if [ -n "$INPUT_JSON_OUTPUT" ]; then
+            json_file="$INPUT_JSON_OUTPUT"
+            report_path="$INPUT_JSON_OUTPUT"
+          else
+            json_file="$RUNNER_TEMP/gfm-math-lint-report.json"
+          fi
+        fi
+
+        cmd=("$BIN" "$INPUT_MODE")
+        if [ "$INPUT_MODE" = "check" ] || [ "$INPUT_MODE" = "fix" ]; then
+          cmd+=("--target" "$INPUT_TARGET" "--format" "$INPUT_FORMAT")
+          if [ -n "$INPUT_CONFIG" ]; then
+            cmd+=("--config" "$INPUT_CONFIG")
+          fi
+        elif [ "$INPUT_MODE" = "check-shell" ]; then
+          cmd+=("--format" "$INPUT_FORMAT")
+        elif [ "$INPUT_MODE" = "verify" ]; then
+          cmd+=("--format" "$INPUT_FORMAT")
+          if [ -n "$INPUT_CONFIG" ]; then
+            cmd+=("--config" "$INPUT_CONFIG")
+          fi
+          if [ "$INPUT_REMOTE_VERIFY" = "true" ]; then
+            cmd+=("--remote")
+          fi
+          if [ "$INPUT_STRICT_KATEX" = "true" ]; then
+            cmd+=("--strict-katex")
+          fi
+          if [ "$INPUT_NO_KATEX" = "true" ]; then
+            cmd+=("--no-katex")
+          fi
+        elif [ "$INPUT_MODE" = "probe" ]; then
+          if [ "$INPUT_FORMAT" = "json" ]; then
+            cmd+=("--format" "json")
+          fi
+          if [ "$INPUT_OFFLINE_PROBE" = "true" ]; then
+            cmd+=("--offline")
+          fi
+        fi
+
+        if [ -n "$json_file" ]; then
+          cmd+=("--json-report" "$json_file")
+        fi
+
+        if [ "$INPUT_MODE" != "probe" ] && [ "${#path_args[@]}" -gt 0 ]; then
+          cmd+=("${path_args[@]}")
+        fi
+
+        # Scope GITHUB_TOKEN/GH_TOKEN strictly to modes that perform GitHub API calls.
+        need_token=0
+        if [ "$INPUT_MODE" = "probe" ] && [ "$INPUT_OFFLINE_PROBE" != "true" ]; then
+          need_token=1
+        elif [ "$INPUT_MODE" = "verify" ] && [ "$INPUT_REMOTE_VERIFY" = "true" ]; then
+          need_token=1
+        fi
+
+        set +e
+        if [ "$need_token" -eq 1 ]; then
+          GITHUB_TOKEN="$INPUT_GITHUB_TOKEN" GH_TOKEN="$INPUT_GITHUB_TOKEN" "${cmd[@]}"
+        else
+          "${cmd[@]}"
+        fi
+        exit_code=$?
+        set -e
+
+        {
+          echo "exit-code=$exit_code"
+          echo "report-path=$report_path"
+        } >> "$GITHUB_OUTPUT"
+
+        if [ "$INPUT_POST_COMMENT" = "true" ] && [ "$exit_code" -ne 0 ] && [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+          comment_file="$RUNNER_TEMP/gfm-math-lint-comment.md"
+          REPORT_JSON_FILE="$json_file" ACTION_EXIT_CODE="$exit_code" "$PY" - << 'PYEOF' > "$comment_file"
+        import json, os, re
+        from gfm_math_lint import SAFE_SUBSET_DOCS_URL
+
+        def code_span(text: str) -> str:
+            clean = " ".join(text.splitlines()).strip()
+            runs = [len(m.group(0)) for m in re.finditer(r"`+", clean)]
+            fence = "`" * (max(runs, default=0) + 1)
+            if clean.startswith("`") or clean.endswith("`"):
+                return f"{fence} {clean} {fence}"
+            return f"{fence}{clean}{fence}"
+
+        mode = os.environ.get("INPUT_MODE", "check")
+        target = os.environ.get("INPUT_TARGET", "dual")
+        exit_code = os.environ.get("ACTION_EXIT_CODE", "1")
+        path = os.environ["REPORT_JSON_FILE"]
+        marker = f"<!-- gfm-math-lint-action:{mode} -->"
+        lines = [
+            marker,
+            f"## gfm-math-lint Report (`{mode}`)",
+            "",
+            f"- **Target profile:** `{target}`",
+            f"- **Exit code:** `{exit_code}`",
+        ]
+        try:
+            data = json.loads(open(path, encoding="utf-8").read())
+            summary = data.get("summary", {})
+            if summary:
+                summary_parts = ", ".join(f"{k}: `{v}`" for k, v in summary.items())
+                lines.append(f"- **Summary:** {summary_parts}")
+            findings = []
+            for f in data.get("files", []):
+                fpath = f.get("file", "")
+                for v in f.get("remaining_violations", f.get("violations", [])):
+                    loc = code_span(f"{fpath}:{v.get('line', 1)}")
+                    msg = code_span(v.get("message", ""))
+                    findings.append(f"- {loc} **[{v.get('rule_id', '')}]** {msg}")
+                for iss in f.get("issues", []):
+                    loc = code_span(fpath)
+                    msg = code_span(iss.get("message", ""))
+                    findings.append(f"- {loc} **[{iss.get('category', '')}]** {msg}")
+            for res in data.get("results", []):
+                if not res.get("passed", True):
+                    detail = code_span(res.get("detail", ""))
+                    findings.append(f"- **[{res.get('probe_id', '')}]** ({res.get('name', '')}) {detail}")
+            if findings:
+                lines.append("")
+                lines.append("### Findings")
+                lines.extend(findings[:20])
+                if len(findings) > 20:
+                    lines.append(f"- ...and {len(findings) - 20} more.")
+        except Exception:
+            pass
+        lines.extend([
+            "",
+            f"- **Reference:** [Safe Subset Cheat Sheet]({SAFE_SUBSET_DOCS_URL})",
+        ])
+        print("\n".join(lines))
+        PYEOF
+          if ! GITHUB_TOKEN="$INPUT_GITHUB_TOKEN" GH_TOKEN="$INPUT_GITHUB_TOKEN" \
+            COMMENT_FILE="$comment_file" GFM_BIN="$BIN" "$PY" - << 'PYEOF'
+        import json, os, shutil, subprocess, sys
+
+        mode = os.environ.get("INPUT_MODE", "check")
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        pr_number = os.environ["PR_NUMBER"]
+        comment_file = os.environ["COMMENT_FILE"]
+        gfm_bin = os.environ["GFM_BIN"]
+        marker = f"<!-- gfm-math-lint-action:{mode} -->"
+        body = open(comment_file, encoding="utf-8").read()
+
+        gh_bin = shutil.which("gh")
+        existing_id = None
+        if gh_bin and repo:
+            list_proc = subprocess.run(
+                [gh_bin, "api", "--paginate", "--slurp", f"repos/{repo}/issues/{pr_number}/comments"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            if list_proc.returncode == 0:
+                try:
+                    pages = json.loads(list_proc.stdout)
+                    for page in pages:
+                        if isinstance(page, list):
+                            for item in page:
+                                if isinstance(item, dict) and marker in str(item.get("body", "")):
+                                    existing_id = item.get("id")
+                except Exception:
+                    existing_id = None
+
+        if gh_bin and repo and existing_id is not None:
+            patch_proc = subprocess.run(
+                [gh_bin, "api", "-X", "PATCH", f"repos/{repo}/issues/comments/{existing_id}", "--input", "-"],
+                input=json.dumps({"body": body}),
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+            sys.exit(patch_proc.returncode)
+
+        cmd = [gfm_bin, "comment", "--pr", pr_number, "--file", comment_file]
+        if repo:
+            cmd.extend(["--repo", repo])
+        post_proc = subprocess.run(cmd, check=False, timeout=30)
+        sys.exit(post_proc.returncode)
+        PYEOF
+          then
+            echo "::warning::Failed to post PR summary comment (ensure pull-requests: write permission)."
+          fi
+        fi
+
+        exit "$exit_code"

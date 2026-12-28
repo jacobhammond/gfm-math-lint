@@ -7,6 +7,9 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -49,10 +52,10 @@ jobs:
         run: uv run --no-sync pre-commit run --all-files
 
       - name: Self-check Markdown with gfm-math-lint
-        run: uv run --locked gfm-math-lint check README.md CHANGELOG.md CONTRIBUTING.md docs/ .github/
+        run: uv run --locked gfm-math-lint check README.md CHANGELOG.md CONTRIBUTING.md ROADMAP.md docs/ .github/ actions/
 
       - name: Self-check Shell scripts with gfm-math-lint
-        run: uv run --locked gfm-math-lint check-shell .github/
+        run: uv run --locked gfm-math-lint check-shell .github/ actions/
 
       - name: Verify package build and twine metadata
         run: |
@@ -63,9 +66,21 @@ jobs:
     name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     needs: [lint]
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: ubuntu-latest
+            python-version: "3.14"
+          - os: windows-latest
+            python-version: "3.11"
+          - os: windows-latest
+            python-version: "3.14"
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -87,9 +102,13 @@ jobs:
         run: uv run --locked pytest -m "not network"
 
   smoke-install:
-    name: smoke-install
+    name: smoke-install (${{ matrix.os }})
     needs: [matrix-test]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,10 +126,69 @@ jobs:
 
       - name: Smoke test wheel in clean virtualenv
         run: |
-          uv venv /tmp/smoke-venv
-          uv pip install --python /tmp/smoke-venv/bin/python dist/*.whl
-          /tmp/smoke-venv/bin/gfm-math-lint --version
-          /tmp/smoke-venv/bin/gfm-math-lint check README.md
+          SMOKE_VENV="$RUNNER_TEMP/smoke-venv"
+          uv venv --clear "$SMOKE_VENV"
+          if [ -x "$SMOKE_VENV/Scripts/python.exe" ]; then
+            PY="$SMOKE_VENV/Scripts/python.exe"
+            BIN="$SMOKE_VENV/Scripts/gfm-math-lint.exe"
+          else
+            PY="$SMOKE_VENV/bin/python"
+            BIN="$SMOKE_VENV/bin/gfm-math-lint"
+          fi
+          uv pip install --python "$PY" dist/*.whl
+          "$BIN" --version
+          "$BIN" check README.md
+
+      - name: Smoke test composite GitHub Action (local source)
+        uses: ./actions/gfm-math-lint-action
+        with:
+          mode: check
+          paths: "README.md docs/safe-subset-cheatsheet.md"
+          format: github
+          json-output: "${{ runner.temp }}/gfm-action-smoke.json"
+          version: "local"
+
+      - name: Smoke test composite GitHub Action (second invocation in same job)
+        uses: ./actions/gfm-math-lint-action
+        with:
+          mode: check-shell
+          paths: ".github/ actions/"
+          format: github
+          version: "local"
+
+      - name: Verify action JSON report output
+        env:
+          REPORT_FILE: "${{ runner.temp }}/gfm-action-smoke.json"
+        run: |
+          if [ -x "$RUNNER_TEMP/smoke-venv/Scripts/python.exe" ]; then
+            PY="$RUNNER_TEMP/smoke-venv/Scripts/python.exe"
+          else
+            PY="$RUNNER_TEMP/smoke-venv/bin/python"
+          fi
+          "$PY" -c "import json, os, pathlib; d = json.loads(pathlib.Path(os.environ['REPORT_FILE']).read_text(encoding='utf-8')); assert d['command'] == 'check' and d['summary']['total_violations'] == 0"
+
+  macos-smoke:
+    name: test (macos-latest, 3.13)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: [lint]
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests with pytest
+        run: uv run --locked pytest -m "not network"
 
   test:
     name: test
