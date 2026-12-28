@@ -9,7 +9,7 @@ Zero-dependency, high-performance GitHub Flavored Markdown (GFM) linter and auto
 
 > [!IMPORTANT]
 > 🗺️ **Roadmap & Conformance Crucible (`v1.0.0` Shipped):**  
-> Review [ROADMAP.md](ROADMAP.md) for the completed multi-phase development ledger, Dual-Engine compatibility matrix, and 156-scenario Conformance Crucible gating harness, or jump straight to the one-page [Safe Subset Cheat Sheet](docs/safe-subset-cheatsheet.md).
+> Review [ROADMAP.md](ROADMAP.md) for the completed multi-phase development ledger, Dual-Engine compatibility matrix, and 157-scenario Conformance Crucible gating harness, or jump straight to the one-page [Safe Subset Cheat Sheet](docs/safe-subset-cheatsheet.md).
 
 ---
 
@@ -75,6 +75,9 @@ gfm-math-lint check --format github docs/
 
 # Output machine-readable JSON diagnostics (including span_diff telemetry)
 gfm-math-lint check --format json docs/
+
+# Emit GitHub Actions annotations while also saving a JSON sidecar report
+gfm-math-lint check --format github --json-report build/report.json docs/
 
 # Preview automated fixes as a unified diff without modifying files
 gfm-math-lint check --diff docs/
