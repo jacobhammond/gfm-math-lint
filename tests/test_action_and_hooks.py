@@ -70,19 +70,37 @@ def test_github_action_yaml_structure_and_security() -> None:
     assert {"exit-code", "report-path"} <= set(data["outputs"])
 
     sha_re = re.compile(r"@[0-9a-f]{40}$")
+    install_step_script = ""
     run_step_script = ""
+    action_setup_uv_uses = ""
     for step in data["runs"]["steps"]:
         if "uses" in step:
             assert sha_re.search(step["uses"]), f"Step uses unpinned ref: {step['uses']}"
+            if step["uses"].startswith("astral-sh/setup-uv@"):
+                action_setup_uv_uses = step["uses"]
         if "run" in step:
             assert "${{ inputs." not in step["run"]
             assert "${{ github.event." not in step["run"]
+            if step.get("name") == "Install gfm-math-lint":
+                install_step_script = step["run"]
             if step.get("id") == "run":
                 run_step_script = step["run"]
+
+    # Keep setup-uv SHA aligned with repository CI workflow
+    ci_workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert action_setup_uv_uses and action_setup_uv_uses in ci_workflow
+
+    # Re-running the action multiple times in the same job must clear existing venv cleanly,
+    # and both steps must support Windows runners (Scripts/python.exe) as well as POSIX (bin/python).
+    assert "uv venv --clear" in install_step_script
+    assert "Scripts/python.exe" in install_step_script
+    assert "Scripts/python.exe" in run_step_script
+    assert "Scripts/gfm-math-lint.exe" in run_step_script
 
     # Single-execution guarantee & GITHUB_OUTPUT written before PR comment
     assert "json_cmd" not in run_step_script
     assert run_step_script.index('>> "$GITHUB_OUTPUT"') < run_step_script.index("comment --pr")
+    assert '"".join(p + "\\0" for p in shlex.split(' in run_step_script
 
     # Must pass RuleS01 shell expansion check
     lines = raw.splitlines(keepends=True)

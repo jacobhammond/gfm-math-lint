@@ -76,7 +76,7 @@ runs:
   using: "composite"
   steps:
     - name: Setup uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         python-version: ${{ inputs.python-version }}
 
@@ -88,13 +88,18 @@ runs:
       run: |
         set -euo pipefail
         VENV_DIR="$RUNNER_TEMP/gfm-math-lint-venv"
-        uv venv "$VENV_DIR"
-        if [ "$INPUT_VERSION" = "local" ]; then
-          uv pip install --python "$VENV_DIR/bin/python" "$ACTION_PATH/../.."
-        elif [ -z "$INPUT_VERSION" ] || [ "$INPUT_VERSION" = "latest" ]; then
-          uv pip install --python "$VENV_DIR/bin/python" "gfm-math-lint"
+        uv venv --clear "$VENV_DIR"
+        if [ -x "$VENV_DIR/Scripts/python.exe" ]; then
+          PY="$VENV_DIR/Scripts/python.exe"
         else
-          uv pip install --python "$VENV_DIR/bin/python" "gfm-math-lint==$INPUT_VERSION"
+          PY="$VENV_DIR/bin/python"
+        fi
+        if [ "$INPUT_VERSION" = "local" ]; then
+          uv pip install --python "$PY" "$ACTION_PATH/../.."
+        elif [ -z "$INPUT_VERSION" ] || [ "$INPUT_VERSION" = "latest" ]; then
+          uv pip install --python "$PY" "gfm-math-lint"
+        else
+          uv pip install --python "$PY" "gfm-math-lint==$INPUT_VERSION"
         fi
 
     - name: Run gfm-math-lint
@@ -116,10 +121,15 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
-        set -uo pipefail
+        set -euo pipefail
         VENV_DIR="$RUNNER_TEMP/gfm-math-lint-venv"
-        PY="$VENV_DIR/bin/python"
-        BIN="$VENV_DIR/bin/gfm-math-lint"
+        if [ -x "$VENV_DIR/Scripts/python.exe" ]; then
+          PY="$VENV_DIR/Scripts/python.exe"
+          BIN="$VENV_DIR/Scripts/gfm-math-lint.exe"
+        else
+          PY="$VENV_DIR/bin/python"
+          BIN="$VENV_DIR/bin/gfm-math-lint"
+        fi
 
         case "$INPUT_MODE" in
           check|fix|verify|probe|check-shell) ;;
@@ -149,7 +159,7 @@ runs:
         if [ "$INPUT_MODE" != "probe" ] && [ -n "$INPUT_PATHS" ]; then
           while IFS= read -r -d '' p; do
             path_args+=("$p")
-          done < <("$PY" -c 'import os, shlex, sys; sys.stdout.write("\0".join(shlex.split(os.environ.get("INPUT_PATHS", ""))) + "\0")')
+          done < <("$PY" -c 'import os, shlex, sys; sys.stdout.write("".join(p + "\0" for p in shlex.split(os.environ.get("INPUT_PATHS", ""))))')
         fi
 
         need_json=0
@@ -258,6 +268,12 @@ runs:
                         print(f"{fpath}: [{iss.get('category', '')}] {iss.get('message', '')}")
         elif mode == "probe":
             print(f"GFM Probe Calibration ({data.get('mode', 'remote')} mode): {data.get('passed', 0)}/{data.get('total', 0)} passed")
+            for res in data.get("results", []):
+                if not res.get("passed", True):
+                    if fmt == "github":
+                        print(f"::error title={_escape_workflow_property(res.get('probe_id', ''))}::{_escape_workflow_data(res.get('detail', ''))}")
+                    else:
+                        print(f"  [FAIL] {res.get('probe_id', '')} ({res.get('name', '')}): {res.get('detail', '')}")
         PYEOF
           fi
         else
@@ -300,6 +316,9 @@ runs:
                     findings.append(f"- `{fpath}:{v.get('line', 1)}` **[{v.get('rule_id', '')}]** {v.get('message', '')}")
                 for iss in f.get("issues", []):
                     findings.append(f"- `{fpath}` **[{iss.get('category', '')}]** {iss.get('message', '')}")
+            for res in data.get("results", []):
+                if not res.get("passed", True):
+                    findings.append(f"- **[{res.get('probe_id', '')}]** ({res.get('name', '')}) {res.get('detail', '')}")
             if findings:
                 lines.append("")
                 lines.append("### Findings")

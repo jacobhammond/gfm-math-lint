@@ -133,6 +133,14 @@ jobs:
           json-output: "/tmp/gfm-action-smoke.json"
           version: "local"
 
+      - name: Smoke test composite GitHub Action (second invocation in same job)
+        uses: ./actions/gfm-math-lint-action
+        with:
+          mode: check-shell
+          paths: ".github/ actions/"
+          format: github
+          version: "local"
+
       - name: Verify action JSON report output
         run: python3 -c "import json, pathlib; d = json.loads(pathlib.Path('/tmp/gfm-action-smoke.json').read_text(encoding='utf-8')); assert d['command'] == 'check' and d['summary']['total_violations'] == 0"
 
